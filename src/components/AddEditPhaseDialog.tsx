@@ -4,6 +4,7 @@ import { useDataAccess } from '@/hooks/useDataAccess'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { formatCurrency, phaseValue } from '@/lib/formulas'
@@ -115,6 +116,11 @@ export function AddEditPhaseDialog({
   // it just holding whatever the last auto-fill wrote — only a real edit should stop the prefill
   // from updating when a different job is picked.
   const [phaseHoursTouched, setPhaseHoursTouched] = useState(false)
+  // "This phase is the whole job": locks the hours to the job's full target hours (100%).
+  const [fullJob, setFullJob] = useState(false)
+  // Text being typed into the share-of-job % box; null when not editing it (it then just shows the
+  // % worked out from the hours, so the two boxes can never disagree).
+  const [percentDraft, setPercentDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -130,6 +136,12 @@ export function AddEditPhaseDialog({
     return String(Math.max(0, job.targetHours - da.getJobPhaseHoursTotal(job.id)))
   }
 
+  /** A job with no phases yet defaults to "this phase is the whole job" — the common single-phase case. */
+  function startsAsFullJob(forJobId: string): boolean {
+    const job = jobs.find((j) => j.id === forJobId)
+    return !!job && job.targetHours > 0 && da.getJobPhaseHoursTotal(job.id) === 0
+  }
+
   useEffect(() => {
     if (!state.open) return
     setError(null)
@@ -142,6 +154,9 @@ export function AddEditPhaseDialog({
       setStartDate(state.block.startDate)
       setEndDate(state.block.endDate)
       setPhaseHours(String(state.block.phaseHours))
+      const blockJob = jobs.find((j) => j.id === state.block!.jobId)
+      setFullJob(!!blockJob && blockJob.targetHours > 0 && state.block.phaseHours === blockJob.targetHours)
+      setPercentDraft(null)
     } else {
       const initialJobId = lockedJobId ?? ''
       setJobId(initialJobId)
@@ -158,6 +173,8 @@ export function AddEditPhaseDialog({
       // this effect and lost every time the dialog was reopened with `phaseHoursTouched` still
       // true from a previous phase.
       setPhaseHours(suggestedPhaseHours(initialJobId))
+      setFullJob(startsAsFullJob(initialJobId))
+      setPercentDraft(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state])
@@ -167,14 +184,45 @@ export function AddEditPhaseDialog({
   // actually typed into the field themselves, so it never clobbers a manual edit. Doesn't need to
   // handle the dialog's initial open; the effect above already sets the correct starting value.
   useEffect(() => {
-    if (!state.open || isEdit || phaseHoursTouched) return
+    if (!state.open || isEdit) return
+    if (fullJob) {
+      // Whole-job stays whole-job when a different job is picked: follow the new job's target hours.
+      const picked = jobs.find((j) => j.id === jobId)
+      if (picked) setPhaseHours(String(picked.targetHours))
+      return
+    }
+    if (phaseHoursTouched) return
     setPhaseHours(suggestedPhaseHours(jobId))
+    setFullJob(startsAsFullJob(jobId))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId])
 
   const job = jobs.find((j) => j.id === jobId)
   const previewValue = job ? phaseValue(job.totalValue, Number(phaseHours) || 0, job.targetHours) : 0
   const canSave = jobId && teamId && startDate && endDate && phaseHours
+
+  // Share of the whole job this phase covers: its hours ÷ the job's target hours.
+  const jobTargetHours = job?.targetHours ?? 0
+  const sharePercent = jobTargetHours > 0 && phaseHours !== '' ? Math.round((Number(phaseHours) / jobTargetHours) * 1000) / 10 : null
+  // Phases already on the job, not counting the one being edited.
+  const otherPhaseHours = job ? da.getJobPhaseHoursTotal(job.id) - (isEdit && state.block && state.block.jobId === job.id ? state.block.phaseHours : 0) : 0
+  const otherPercent = jobTargetHours > 0 ? Math.round((otherPhaseHours / jobTargetHours) * 1000) / 10 : null
+  const totalPercent = otherPercent != null && sharePercent != null ? Math.round((otherPercent + sharePercent) * 10) / 10 : null
+
+  function handlePercentChange(text: string) {
+    setPercentDraft(text)
+    const n = Number(text)
+    if (text === '' || Number.isNaN(n) || jobTargetHours <= 0) return
+    setPhaseHours(String(Math.round(((n / 100) * jobTargetHours) * 100) / 100))
+    setPhaseHoursTouched(true)
+  }
+
+  function handleFullJobChange(checked: boolean) {
+    setFullJob(checked)
+    setPhaseHoursTouched(true)
+    setPercentDraft(null)
+    if (checked && jobTargetHours > 0) setPhaseHours(String(jobTargetHours))
+  }
 
   async function handleSave() {
     if (!canSave) return
@@ -282,17 +330,47 @@ export function AddEditPhaseDialog({
               <Label>End date</Label>
               <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
             </div>
-            <div className="space-y-1.5">
-              <Label>Phase target hours</Label>
-              <Input
-                type="number"
-                placeholder="0"
-                value={phaseHours}
-                onChange={(e) => {
-                  setPhaseHours(e.target.value)
-                  setPhaseHoursTouched(true)
-                }}
-              />
+            <div className="col-span-2 space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                <Checkbox checked={fullJob} onCheckedChange={(v) => handleFullJobChange(v === true)} disabled={!job || jobTargetHours <= 0} />
+                This phase is the whole job (100%)
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Share of the job (%)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="any"
+                    placeholder="0"
+                    disabled={fullJob || jobTargetHours <= 0}
+                    value={percentDraft ?? (sharePercent != null ? String(sharePercent) : '')}
+                    onChange={(e) => handlePercentChange(e.target.value)}
+                    onBlur={() => setPercentDraft(null)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Phase target hours</Label>
+                  <Input
+                    type="number"
+                    placeholder="0"
+                    disabled={fullJob}
+                    value={phaseHours}
+                    onChange={(e) => {
+                      setPhaseHours(e.target.value)
+                      setPhaseHoursTouched(true)
+                    }}
+                  />
+                </div>
+              </div>
+              {job && jobTargetHours > 0 ? (
+                <p className={cn('text-xs', totalPercent != null && totalPercent > 100 ? 'text-warning' : 'text-muted-foreground')}>
+                  Other phases on this job: {otherPercent}% · This phase: {sharePercent ?? 0}% · Total: {totalPercent ?? sharePercent ?? 0}%
+                  {totalPercent != null && totalPercent > 100 && ' — more than the whole job'}
+                </p>
+              ) : (
+                job && <p className="text-xs text-muted-foreground">This job has no target hours yet, so a % can't be worked out — enter the hours directly.</p>
+              )}
             </div>
           </div>
           <p className="text-sm text-muted-foreground">

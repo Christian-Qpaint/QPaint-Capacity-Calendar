@@ -1000,6 +1000,10 @@ export function ResourceCalendar() {
                 // days when a phase runs past the edge of the period).
                 const inViewPct = block.phaseHours > 0 ? Math.round((hoursInWindow(block, windowStart, windowEnd) / block.phaseHours) * 100) : 100
                 const sharedAcrossPeriods = !isDragging && inViewPct > 0 && inViewPct < 100 && (toDate(block.startDate) < windowStart || toDate(block.endDate) > windowEnd)
+                // This phase's share of the whole job (its hours ÷ the job's target hours) and how far along it is.
+                const sharePct = job && job.targetHours > 0 ? Math.round((block.phaseHours / job.targetHours) * 100) : null
+                const showShareChip = sharePct != null && sharePct !== 100 && (viewMode === 'day' || viewMode === 'week' || viewMode === 'month')
+                const doneInfo = `${block.percentComplete}% complete`
                 const inViewWord = viewMode === 'day' ? 'today' : viewMode === 'week' ? 'this week' : viewMode === 'month' ? 'this month' : 'in view'
                 const label = `${block.workArea} · ${job ? jobDisplayName(job) : ''}`
                 return (
@@ -1018,7 +1022,7 @@ export function ResourceCalendar() {
                       isDragging && 'z-10 cursor-grabbing shadow-lg ring-2 ring-foreground/50 transition-none',
                     )}
                     onPointerDown={(e) => startDrag(e, block, 'move', rowIdx)}
-                    title={`${job?.address} — ${block.workArea}${sharedAcrossPeriods ? ` — ${inViewPct}% of this phase falls ${inViewWord}` : ''}${warn ? ` — ⚠ ${warnText}` : ''} — drag to move, drag the edges to resize`}
+                    title={`${job?.address} — ${block.workArea}${sharePct != null ? ` — ${sharePct === 100 ? 'whole job' : `${sharePct}% of the job`} · ${doneInfo}` : ` — ${doneInfo}`}${sharedAcrossPeriods ? ` — ${inViewPct}% of this phase falls ${inViewWord}` : ''}${warn ? ` — ⚠ ${warnText}` : ''} — drag to move, drag the edges to resize`}
                   >
                     <span
                       className="absolute inset-y-0 left-0 w-2 cursor-ew-resize rounded-l-md hover:bg-black/10"
@@ -1028,6 +1032,11 @@ export function ResourceCalendar() {
                       }}
                     />
                     <span className="min-w-0 truncate">{label}</span>
+                    {showShareChip && (
+                      <span className="shrink-0 rounded bg-black/15 px-1 text-[10px] leading-4 font-semibold" title="This phase's share of the whole job">
+                        {sharePct}% of job
+                      </span>
+                    )}
                     {sharedAcrossPeriods && (viewMode === 'day' || viewMode === 'week' || viewMode === 'month') && (
                       <span className="shrink-0 rounded bg-black/15 px-1 text-[10px] leading-4 font-semibold">{inViewPct}% {inViewWord}</span>
                     )}
@@ -1038,6 +1047,13 @@ export function ResourceCalendar() {
                         </TooltipTrigger>
                         <TooltipContent>{warnText}</TooltipContent>
                       </Tooltip>
+                    )}
+                    {block.percentComplete > 0 && (
+                      <span
+                        className="pointer-events-none absolute bottom-0.5 left-1 h-1 rounded-full bg-white/90 shadow-[0_0_0_1px_rgba(0,0,0,0.25)]"
+                        style={{ width: `calc(${Math.min(100, block.percentComplete)}% - 8px)` }}
+                        aria-hidden="true"
+                      />
                     )}
                     <span
                       className="absolute inset-y-0 right-0 w-2 cursor-ew-resize rounded-r-md hover:bg-black/10"
@@ -1055,7 +1071,7 @@ export function ResourceCalendar() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        A <TriangleAlert className="inline size-3 align-[-1px]" /> on a bar means that phase ends on a weekend — hover it for details. Clicking an empty slot opens the Add Phase form pre-filled with that Team + date. Click an existing bar to edit it, or drag it
+        A <TriangleAlert className="inline size-3 align-[-1px]" /> on a bar means that phase ends on a weekend — hover it for details. The thin white line along the bottom of a bar shows how complete the phase is, and “40% of job” is that phase's share of the whole job. Clicking an empty slot opens the Add Phase form pre-filled with that Team + date. Click an existing bar to edit it, or drag it
         to move the phase to a new date/crew — drag its left or right edge to shrink or extend it. Moves and resizes save
         automatically. Click the color swatch next to a crew's name to change its calendar color.
       </p>
