@@ -7,6 +7,7 @@ import { useDataAccess } from '@/hooks/useDataAccess'
 import { canManageTargets } from '@/lib/permissions'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { CardInfo, InfoSection } from '@/components/CardInfo'
 import { formatCurrency } from '@/lib/formulas'
 import { monthEnd, monthStart } from '@/lib/schedule'
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -144,7 +145,37 @@ export function TargetHistory() {
           return (
             <Card key={row.label} className="gap-2 p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-sm font-medium">{row.label}</span>
+                <span className="flex items-center gap-1 text-sm font-medium">
+                  {row.label}
+                  <CardInfo title={`${row.label} — Target vs Actual`} className="ml-0 size-5 self-center">
+                    <InfoSection heading="What it is">
+                      <p>How the month's booked work compares with that month's dollar target.</p>
+                    </InfoSection>
+                    <InfoSection heading="Target">
+                      <p>The monthly target set in <strong>Configure targets</strong> (a quarter adds its three months).</p>
+                    </InfoSection>
+                    <InfoSection heading="Actual — read this carefully">
+                      <p>
+                        Here "Actual" is the value of the work <strong>scheduled</strong> in that month (the same figure as <strong>Scheduled</strong> on the
+                        Scheduler), shared across months by working days — not the progress-based Actual shown on the Production page.
+                      </p>
+                      <p>
+                        {allCaptured
+                          ? 'This month has been captured: the figure was saved when the snapshot was taken and no longer changes.'
+                          : isFutureRow
+                            ? 'This month is still in the future, so nothing is counted yet.'
+                            : 'This month is not captured yet, so it is live and moves as phases are added or moved. Take a snapshot to freeze it.'}
+                      </p>
+                    </InfoSection>
+                    <InfoSection heading="The percentage and colour">
+                      <p>Actual ÷ Target. Green is 100% or more, amber 80–99%, red under 80%.</p>
+                    </InfoSection>
+                    <InfoSection heading="This row">
+                      <p className="flex justify-between gap-3"><span>Target</span><span className="font-semibold tabular-nums">{formatCurrency(target)}</span></p>
+                      <p className="flex justify-between gap-3"><span>Actual</span><span className="font-semibold tabular-nums">{formatCurrency(actual)}</span></p>
+                    </InfoSection>
+                  </CardInfo>
+                </span>
                 <span className="text-xs text-muted-foreground">
                   {isFutureRow
                     ? 'Upcoming'

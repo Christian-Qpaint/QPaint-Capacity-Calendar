@@ -21,6 +21,7 @@ import { TeamColorDot } from '@/components/TeamColorDot'
 import { StagePill } from '@/components/StagePill'
 import { TargetConfigDialog } from '@/components/TargetConfigDialog'
 import { MultiSelectFilter } from '@/components/MultiSelectFilter'
+import { ActualInfo, GapInfo, HoursInfo, MONTH_NAMES, ProductionPercentInfo, ScheduledInfo, TargetInfo } from '@/components/WindowNumberInfo'
 import { formatCurrency, weeklyFromMonthly } from '@/lib/formulas'
 import {
   addDays,
@@ -169,6 +170,13 @@ function JobProgressCard({
         <div className="flex items-center justify-between">
           <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Percent className="size-3.5" /> Production
+            <ProductionPercentInfo
+              source={job.productionPercentSource === 'manual' ? 'manual' : 'computed'}
+              percent={progress.productionPercent}
+              actualDollars={progress.actualDollars}
+              dealValue={progress.dealValue}
+              showDollars
+            />
           </p>
           {!editingProduction && (
             <div className="flex items-center gap-1.5">
@@ -231,6 +239,7 @@ function JobProgressCard({
         <div className="flex items-center justify-between">
           <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Clock className="size-3.5" /> Hours
+            <HoursInfo actual={progress.actualHours} target={progress.targetHours} overBudget={progress.isOverBudget} />
           </p>
           {progress.isOverBudget && (
             <span className="flex items-center gap-1 rounded-md bg-danger-bg px-1.5 py-0.5 text-xs font-medium text-danger animate-pulse">
@@ -491,6 +500,8 @@ export function CapacityBoard() {
   // previously this summed each job's whole cumulative Actual $ regardless of window, which is why
   // toggling Weekly/Monthly never changed the number here even though it does on the Scheduler.
   const actualTotal = da.getActualDollarsInWindow(windowStart, windowEnd)
+  const scheduledBreakdown = da.getScheduledBreakdown(windowStart, windowEnd)
+  const actualBreakdown = da.getActualBreakdown(windowStart, windowEnd)
 
   const canManage = canManageTargets(currentUser.role)
   const canEditProgress = isOfficeRole(currentUser.role)
@@ -541,7 +552,7 @@ export function CapacityBoard() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="gap-2 p-4 transition hover:shadow-md">
+        <Card className="relative gap-2 p-4 transition hover:shadow-md">
           <div className="flex items-center gap-2">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
               <Target className="size-4" />
@@ -552,8 +563,16 @@ export function CapacityBoard() {
           {!monthlyTargetRow && (
             <p className="text-xs text-muted-foreground">No target set for this month</p>
           )}
+          <TargetInfo
+            title={isMonthly ? 'Monthly target' : 'Weekly target'}
+            granularity={isMonthly ? 'months' : 'week'}
+            months={[{ label: `${MONTH_NAMES[anchor.getMonth()]} ${anchor.getFullYear()}`, dollars: monthlyTargetRow?.targetDollars }]}
+            total={targetTotal}
+            periodPhrase="this week"
+            className="absolute top-3 right-3"
+          />
         </Card>
-        <Card className="gap-2 p-4 transition hover:shadow-md">
+        <Card className="relative gap-2 p-4 transition hover:shadow-md">
           <div className="flex items-center gap-2">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-info-bg text-info">
               <CalendarCheck className="size-4" />
@@ -561,8 +580,11 @@ export function CapacityBoard() {
             <p className="text-xs text-muted-foreground">Scheduled this {isMonthly ? 'month' : 'week'}</p>
           </div>
           <p className="text-2xl font-semibold tracking-tight">{formatCurrency(scheduledTotal)}</p>
+          <div className="absolute top-3 right-3 flex">
+            <ScheduledInfo title={`Scheduled this ${isMonthly ? 'month' : 'week'}`} breakdown={scheduledBreakdown} />
+          </div>
         </Card>
-        <Card className="gap-2 p-4 transition hover:shadow-md">
+        <Card className="relative gap-2 p-4 transition hover:shadow-md">
           <div className="flex items-center gap-2">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-success-bg text-success">
               <TrendingUp className="size-4" />
@@ -571,8 +593,11 @@ export function CapacityBoard() {
           </div>
           <p className="text-2xl font-semibold tracking-tight">{formatCurrency(actualTotal)}</p>
           <p className="text-xs text-muted-foreground">Production % × deal value, jobs scheduled this {isMonthly ? 'month' : 'week'}</p>
+          <div className="absolute top-3 right-3 flex">
+            <ActualInfo breakdown={actualBreakdown} />
+          </div>
         </Card>
-        <Card className={cn('gap-2 p-4 transition hover:shadow-md', gap < 0 ? 'bg-warning-bg' : 'bg-success-bg')}>
+        <Card className={cn('relative gap-2 p-4 transition hover:shadow-md', gap < 0 ? 'bg-warning-bg' : 'bg-success-bg')}>
           <div className="flex items-center gap-2">
             <span
               className={cn(
@@ -585,6 +610,9 @@ export function CapacityBoard() {
             <p className={cn('text-xs', gap < 0 ? 'text-warning' : 'text-success')}>Gap to target</p>
           </div>
           <p className={cn('text-2xl font-semibold tracking-tight', gap < 0 ? 'text-warning' : 'text-success')}>{formatCurrency(gap)}</p>
+          <div className="absolute top-3 right-3 flex">
+            <GapInfo scheduled={scheduledTotal} target={targetTotal} gap={gap} />
+          </div>
         </Card>
       </div>
 

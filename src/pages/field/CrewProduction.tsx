@@ -3,6 +3,8 @@ import { useData } from '@/context/DataContext'
 import { useCurrentUser } from '@/context/AuthContext'
 import { useDataAccess } from '@/hooks/useDataAccess'
 import { jobDisplayName } from '@/lib/jobDisplay'
+import { HoursInfo, ProductionPercentInfo } from '@/components/WindowNumberInfo'
+import { CardInfo, InfoSection } from '@/components/CardInfo'
 import { LOG_HOURS_ENABLED } from '@/lib/features'
 import { cn } from '@/lib/utils'
 import { Card } from '@/components/ui/card'
@@ -94,11 +96,17 @@ function CrewJobCard({ job }: { job: Job }) {
 
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-lg bg-card px-3 py-2 shadow-xs">
-          <p className="text-[11px] text-muted-foreground">Allotted hours</p>
+          <p className="flex items-center text-[11px] text-muted-foreground">
+            Allotted hours
+            <HoursInfo actual={progress.actualHours} target={progress.targetHours} overBudget={over} />
+          </p>
           <p className="text-2xl font-bold tracking-tight">{Math.round(progress.targetHours)}</p>
         </div>
         <div className="rounded-lg bg-card px-3 py-2 shadow-xs">
-          <p className="text-[11px] text-muted-foreground">Actual hours</p>
+          <p className="flex items-center text-[11px] text-muted-foreground">
+            Actual hours
+            <HoursInfo actual={progress.actualHours} target={progress.targetHours} overBudget={over} />
+          </p>
           <p className={cn('text-2xl font-bold tracking-tight', over && 'text-warning')}>{Math.round(progress.actualHours)}</p>
         </div>
       </div>
@@ -142,12 +150,29 @@ function CrewJobCard({ job }: { job: Job }) {
       >
         <StatusIcon className="size-4 shrink-0" aria-hidden="true" />
         <p className="text-sm font-semibold">{status.label}</p>
+        <CardInfo title="Hours status" className="ml-auto size-6 self-center text-current opacity-70 hover:opacity-100">
+          <InfoSection heading="What it tells you">
+            <p>Whether this job has used more hours than were allowed for it.</p>
+          </InfoSection>
+          <InfoSection heading="How it's worked out">
+            <p>
+              <strong>Actual hours − allotted hours.</strong> Over the allotted hours shows as "N hrs over" in orange — those extra hours are a loss on the job.
+              Under shows "N hrs under" in green — it just means there are still hours available.
+            </p>
+            <p>Actual hours come from Pipedrive and can't be changed here.</p>
+          </InfoSection>
+        </CardInfo>
       </div>
 
       <div className="space-y-1.5 border-t border-border pt-3">
         <div className="flex items-center justify-between">
           <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Percent className="size-3.5" /> Production
+            <ProductionPercentInfo
+              source={job.productionPercentSource === 'manual' ? 'manual' : 'computed'}
+              percent={progress.productionPercent}
+              showDollars={false}
+            />
           </p>
           <span className="text-lg font-bold tracking-tight">{Math.round(progress.productionPercent)}%</span>
         </div>

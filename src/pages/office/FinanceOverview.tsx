@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import * as XLSX from 'xlsx'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Card } from '@/components/ui/card'
+import { CardInfo, InfoSection } from '@/components/CardInfo'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -202,12 +203,15 @@ function KpiCard({
   icon: Icon,
   tone,
   hint,
+  info,
 }: {
   label: string
   value: string
   icon: ComponentType<{ className?: string }>
   tone: keyof typeof KPI_TONE_STYLES
   hint?: string
+  /** Plain-English explanation shown from the (i) button. */
+  info: ReactNode
 }) {
   return (
     <Card className="gap-2 p-4 transition hover:shadow-md">
@@ -216,6 +220,7 @@ function KpiCard({
           <Icon className="size-4" />
         </span>
         <p className="text-xs text-muted-foreground">{label}</p>
+        <CardInfo title={label}>{info}</CardInfo>
       </div>
       <p className="text-2xl font-semibold tracking-tight">{value}</p>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
@@ -498,6 +503,20 @@ export function FinanceOverview() {
           icon={HandCoins}
           tone="info"
           hint={`Owed to you by clients — ${range.label}`}
+          info={
+            <>
+              <InfoSection heading="What it is">
+                <p>Money clients owe you for the period shown.</p>
+              </InfoSection>
+              <InfoSection heading="Where it comes from">
+                <p className="text-warning">
+                  Right now this is <strong>sample data</strong>, not Xero — the layout is real but these invoices are placeholders. It becomes live once the
+                  Xero connection is set up.
+                </p>
+                <p>It adds up the amounts of receivable entries dated inside the period at the top of the page.</p>
+              </InfoSection>
+            </>
+          }
         />
         <KpiCard
           label="Payables"
@@ -505,6 +524,23 @@ export function FinanceOverview() {
           icon={Receipt}
           tone="danger"
           hint={agedReport ? `As at ${formatWhen(agedReport.asAtDate)}` : `Owed by you to suppliers — ${range.label}`}
+          info={
+            <>
+              <InfoSection heading="What it is">
+                <p>Money you owe suppliers.</p>
+              </InfoSection>
+              <InfoSection heading="Where it comes from">
+                {agedReport ? (
+                  <p>
+                    The grand total of the <strong>Aged Payables Detail</strong> report imported from Xero, as at <strong>{formatWhen(agedReport.asAtDate)}</strong>.
+                    It's a snapshot on that date — it does <em>not</em> change with the period selector.
+                  </p>
+                ) : (
+                  <p className="text-warning">No Aged Payables report has been imported yet, so this shows sample data. Import one below to see the real figure.</p>
+                )}
+              </InfoSection>
+            </>
+          }
         />
         <KpiCard
           label="Overdue Payables"
@@ -512,6 +548,20 @@ export function FinanceOverview() {
           icon={AlertTriangle}
           tone={agedOverdue > 0 ? 'danger' : 'success'}
           hint={agedReport ? `Older than ${agedBucketLabels[0]}` : 'Import Aged Payables to see this'}
+          info={
+            <>
+              <InfoSection heading="What it is">
+                <p>The part of what you owe suppliers that has been sitting longer than the current month.</p>
+              </InfoSection>
+              <InfoSection heading="How it's worked out">
+                <p>
+                  From the imported Aged Payables report: every invoice amount in the <strong>1 month, 2 months, 3 months and older</strong> columns, added
+                  together. Only the current month's column is left out, because that's recent billing rather than overdue.
+                </p>
+                {!agedReport && <p className="text-muted-foreground">Import an Aged Payables report to see this figure.</p>}
+              </InfoSection>
+            </>
+          }
         />
         <KpiCard
           label="Gross Profit"
@@ -519,6 +569,19 @@ export function FinanceOverview() {
           icon={grossProfit >= 0 ? TrendingUp : TrendingDown}
           tone={grossProfit >= 0 ? 'success' : 'danger'}
           hint={`${range.label}, from Xero's P&L`}
+          info={
+            <>
+              <InfoSection heading="What it is">
+                <p>Sales minus the direct cost of doing the work, for the period shown.</p>
+              </InfoSection>
+              <InfoSection heading="Where it comes from">
+                <p className="text-warning">
+                  Right now this is a <strong>placeholder</strong>: a flat monthly amount scaled to the length of the period. It is not your real profit. Once
+                  the Xero connection is set up it will show the actual figure from Xero's Profit &amp; Loss report.
+                </p>
+              </InfoSection>
+            </>
+          }
         />
       </div>
 

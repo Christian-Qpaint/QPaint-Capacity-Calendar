@@ -4,6 +4,7 @@ import { useDataAccess } from '@/hooks/useDataAccess'
 import { usePersistedState } from '@/hooks/usePersistedState'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { GapInfo } from '@/components/WindowNumberInfo'
 import { formatCurrency, dailyFromMonthly, weeklyFromMonthly } from '@/lib/formulas'
 import { cn } from '@/lib/utils'
 import {
@@ -181,7 +182,10 @@ export function SalesAvailability() {
         </div>
       </div>
 
-      <Card className={cn('mx-auto max-w-md gap-3 p-6 text-center transition hover:shadow-md', gap < 0 ? 'bg-warning-bg' : 'bg-success-bg')}>
+      <Card className={cn('relative mx-auto max-w-md gap-3 p-6 text-center transition hover:shadow-md', gap < 0 ? 'bg-warning-bg' : 'bg-success-bg')}>
+        <div className="absolute top-3 right-3 flex">
+          <GapInfo scheduled={scheduledTotal} target={targetInfo.total} gap={gap} />
+        </div>
         <div className="flex items-center justify-center gap-2">
           <span
             className={cn(

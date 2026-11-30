@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ComponentType } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { CardInfo, InfoSection } from '@/components/CardInfo'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -92,6 +93,7 @@ function KpiCard({
   tone,
   hint,
   flagged,
+  info,
 }: {
   label: string
   value: string
@@ -99,6 +101,8 @@ function KpiCard({
   tone: keyof typeof KPI_TONE_STYLES
   hint?: string
   flagged?: boolean
+  /** Plain-English explanation shown from the (i) button. */
+  info: string
 }) {
   return (
     <Card className={cn('gap-2 p-4 transition hover:shadow-md', flagged && 'ring-1 ring-danger/40')}>
@@ -112,6 +116,14 @@ function KpiCard({
             <AlertTriangle className="size-3" /> Needs attention
           </span>
         )}
+        <CardInfo title={label} className={flagged ? 'ml-0' : undefined}>
+          <InfoSection heading="What it is">
+            <p>{info}</p>
+          </InfoSection>
+          <InfoSection heading="Where it comes from">
+            <p>Pulled from the ad platform itself when you sync, for the date range and platform shown. Nothing here is typed in by hand.</p>
+          </InfoSection>
+        </CardInfo>
       </div>
       <p className="text-2xl font-semibold tracking-tight">{value}</p>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
@@ -133,10 +145,10 @@ function KpiCardsRow({ rows, currency }: { rows: CampaignRow[]; currency: string
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-      <KpiCard label="Spend" value={formatMoney(totals.spend, currency)} icon={DollarSign} tone="info" />
-      <KpiCard label="Impressions" value={totals.impressions.toLocaleString()} icon={Eye} tone="info" />
-      <KpiCard label="Clicks" value={totals.clicks.toLocaleString()} icon={MousePointerClick} tone="info" />
-      <KpiCard label="Leads" value={totals.leads.toLocaleString()} icon={UserPlus} tone="info" />
+      <KpiCard label="Spend" value={formatMoney(totals.spend, currency)} icon={DollarSign} tone="info" info="How much has been spent on ads across the campaigns listed below — all of them added together." />
+      <KpiCard label="Impressions" value={totals.impressions.toLocaleString()} icon={Eye} tone="info" info="How many times the ads were shown on screen. One person can see an ad more than once, and each showing counts." />
+      <KpiCard label="Clicks" value={totals.clicks.toLocaleString()} icon={MousePointerClick} tone="info" info="How many times people clicked the ads." />
+      <KpiCard label="Leads" value={totals.leads.toLocaleString()} icon={UserPlus} tone="info" info="How many people filled in a lead form from the ads, as counted by the ad platform (not by Pipedrive)." />
       <KpiCard
         label="Cost Per Lead"
         value={totals.costPerLead != null ? formatMoney(totals.costPerLead, currency) : '—'}
@@ -144,6 +156,7 @@ function KpiCardsRow({ rows, currency }: { rows: CampaignRow[]; currency: string
         tone={flagged ? 'danger' : 'success'}
         hint={`Flags above ${formatMoney(COST_PER_LEAD_FLAG_THRESHOLD, currency)}`}
         flagged={flagged}
+        info="Spend ÷ Leads — what each lead cost on average. It shows a dash when there are no leads. It's flagged 'Needs attention' when it goes above the amount shown under it."
       />
     </div>
   )
