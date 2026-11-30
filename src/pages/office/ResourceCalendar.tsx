@@ -38,6 +38,7 @@ import {
   monthStart,
   quarterEnd,
   quarterStart,
+  countWeekdaysBetween,
   runsIntoWeekend,
   toDate,
   weekEnd,
@@ -45,6 +46,7 @@ import {
   yearEnd,
   yearStart,
 } from '@/lib/schedule'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   CalendarCheck,
   ChevronLeft,
@@ -114,6 +116,16 @@ const PERIOD_PHRASE: Record<ViewMode, string> = {
 /** Every calendar month (as {year, month}) that overlaps [start, end] — Month/3 Months/Quarter/Year
  * windows are always whole-month-aligned, so this gives an exact set of monthly targets to sum
  * rather than needing to prorate by day count. */
+/** Plain-English reason for the ⚠ on a phase bar: it ends on a Saturday/Sunday. Hours are only ever
+ * spread across Mon–Fri, so a weekend-only phase has no working days and counts for nothing. */
+function weekendWarning(startIso: string, endIso: string, hours: number): string {
+  const day = toDate(endIso).toLocaleDateString('en-AU', { weekday: 'long' })
+  if (countWeekdaysBetween(startIso, endIso) === 0) {
+    return `This phase is only on a ${day} — no working days — so its ${hours} hrs and value are NOT counted in the Scheduled totals. Move it onto a weekday.`
+  }
+  return `This phase ends on a ${day}. Hours are spread over Mon–Fri only, so the weekend adds none. End it on the Friday to tidy it up.`
+}
+
 function monthsOverlapping(start: Date, end: Date): { year: number; month: number }[] {
   const months: { year: number; month: number }[] = []
   const cur = new Date(start.getFullYear(), start.getMonth(), 1)
@@ -951,6 +963,7 @@ export function ResourceCalendar() {
                 const clippedStart = effStart < windowStart ? windowStart : effStart
                 const clippedEnd = effEnd > windowEnd ? windowEnd : effEnd
                 const warn = runsIntoWeekend(toIso(effEnd))
+                const warnText = warn ? weekendWarning(toIso(effStart), toIso(effEnd), block.phaseHours) : ''
                 const label = `${block.workArea} · ${job ? jobDisplayName(job) : ''}`
                 return (
                   <button
@@ -968,7 +981,7 @@ export function ResourceCalendar() {
                       isDragging && 'z-10 cursor-grabbing shadow-lg ring-2 ring-foreground/50 transition-none',
                     )}
                     onPointerDown={(e) => startDrag(e, block, 'move', rowIdx)}
-                    title={`${job?.address} — ${block.workArea}${warn ? ' (runs into weekend)' : ''} — drag to move, drag the edges to resize`}
+                    title={`${job?.address} — ${block.workArea}${warn ? ` — ⚠ ${warnText}` : ''} — drag to move, drag the edges to resize`}
                   >
                     <span
                       className="absolute inset-y-0 left-0 w-2 cursor-ew-resize rounded-l-md hover:bg-black/10"
@@ -978,7 +991,14 @@ export function ResourceCalendar() {
                       }}
                     />
                     <span className="min-w-0 truncate">{label}</span>
-                    {warn && <TriangleAlert className="size-3 shrink-0" />}
+                    {warn && (
+                      <Tooltip>
+                        <TooltipTrigger render={<span className="shrink-0" aria-label={warnText} />}>
+                          <TriangleAlert className="size-3.5" />
+                        </TooltipTrigger>
+                        <TooltipContent>{warnText}</TooltipContent>
+                      </Tooltip>
+                    )}
                     <span
                       className="absolute inset-y-0 right-0 w-2 cursor-ew-resize rounded-r-md hover:bg-black/10"
                       onPointerDown={(e) => {
@@ -995,7 +1015,7 @@ export function ResourceCalendar() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Clicking an empty slot opens the Add Phase form pre-filled with that Team + date. Click an existing bar to edit it, or drag it
+        A <TriangleAlert className="inline size-3 align-[-1px]" /> on a bar means that phase ends on a weekend — hover it for details. Clicking an empty slot opens the Add Phase form pre-filled with that Team + date. Click an existing bar to edit it, or drag it
         to move the phase to a new date/crew — drag its left or right edge to shrink or extend it. Moves and resizes save
         automatically. Click the color swatch next to a crew's name to change its calendar color.
       </p>
