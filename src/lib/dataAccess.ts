@@ -13,7 +13,8 @@ import type {
   TeamMembership,
 } from '@/types'
 import { capacityBand, complianceFlag, isContractorUnderUtilized, isTeamUnderUtilized, phaseValue, safetyTarget, weeklyFromMonthly } from './formulas'
-import { hoursInWindow } from './schedule'
+import { countWeekdaysBetween, hoursInWindow, toIsoDate as toIsoDay } from './schedule'
+import { jobDisplayName } from './jobDisplay'
 
 export interface DB {
   contractors: Contractor[]
@@ -284,3 +285,118 @@ export function getContractorCompliance(db: DB, contractorId: string, today: Dat
 }
 
 export { jobRateFor, blockValue }
+
+/** One job's share of a window's Scheduled or Actual $ — what the (i) explainers on the Scheduler's
+ * summary cards list so the number can be traced job by job. Mirrors the two window functions above
+ * exactly (same helpers, same maths), just keeping each job's piece instead of only the sum. */
+export interface WindowJobShare {
+  jobId: string
+  jobName: string
+  /** $ this job adds to the window's figure. */
+  dollars: number
+  /** The whole value of the phases counted (Scheduled), or the job's whole Actual $ (Actual). */
+  fullDollars: number
+  phases: number
+  /** True when at least one counted phase runs outside the window (its value is shared across periods). */
+  straddles: boolean
+  /** Actual only: how the job's progress was worked out. */
+  method?: 'manual' | 'phase-progress'
+}
+
+export interface ScheduledBreakdown {
+  total: number
+  qpaintTotal: number
+  contractorTotal: number
+  jobs: WindowJobShare[]
+  /** Phases overlapping the window that have no Mon–Fri day at all, so they count for nothing. */
+  weekendOnly: { phases: number; hours: number; dollars: number }
+}
+
+export function getScheduledBreakdown(db: DB, windowStart: Date, windowEnd: Date): ScheduledBreakdown {
+  const teamType = new Map(db.teams.map((t) => [t.id, t.type]))
+  const byJob = new Map<string, WindowJobShare>()
+  let qpaintTotal = 0
+  let contractorTotal = 0
+  const weekendOnly = { phases: 0, hours: 0, dollars: 0 }
+
+  for (const block of db.scheduleBlocks) {
+    const job = db.jobs.find((j) => j.id === block.jobId)
+    if (!job || !teamType.has(block.teamId)) continue
+    const overlaps = block.startDate <= toIsoDay(windowEnd) && block.endDate >= toIsoDay(windowStart)
+    if (!overlaps) continue
+    const value = blockValue(block, job)
+    const h = hoursInWindow(block, windowStart, windowEnd)
+    if (h <= 0) {
+      if (countWeekdaysBetween(block.startDate, block.endDate) === 0) {
+        weekendOnly.phases += 1
+        weekendOnly.hours += block.phaseHours
+        weekendOnly.dollars += value
+      }
+      continue
+    }
+    const dollars = block.phaseHours > 0 ? h * (value / block.phaseHours) : 0
+    if (teamType.get(block.teamId) === 'QPaint') qpaintTotal += dollars
+    else contractorTotal += dollars
+    const share = byJob.get(job.id) ?? { jobId: job.id, jobName: jobDisplayName(job), dollars: 0, fullDollars: 0, phases: 0, straddles: false }
+    share.dollars += dollars
+    share.fullDollars += value
+    share.phases += 1
+    if (block.startDate < toIsoDay(windowStart) || block.endDate > toIsoDay(windowEnd)) share.straddles = true
+    byJob.set(job.id, share)
+  }
+
+  return {
+    total: qpaintTotal + contractorTotal,
+    qpaintTotal,
+    contractorTotal,
+    jobs: [...byJob.values()].sort((a, b) => b.dollars - a.dollars),
+    weekendOnly,
+  }
+}
+
+export function getActualBreakdown(db: DB, windowStart: Date, windowEnd: Date): { total: number; jobs: WindowJobShare[] } {
+  const jobs: WindowJobShare[] = []
+  const winStartIso = toIsoDay(windowStart)
+  const winEndIso = toIsoDay(windowEnd)
+
+  for (const job of db.jobs) {
+    const blocks = db.scheduleBlocks.filter((b) => b.jobId === job.id)
+    if (blocks.length === 0) continue
+    const straddles = blocks.some((b) => b.startDate <= winEndIso && b.endDate >= winStartIso && (b.startDate < winStartIso || b.endDate > winEndIso))
+    const useOverride = job.productionPercentSource === 'manual' && job.productionPercentOverride != null
+    let dollars = 0
+    let counted = 0
+    let fullDollars = 0
+
+    if (useOverride) {
+      const jobTotalHours = blocks.reduce((sum, b) => sum + b.phaseHours, 0)
+      if (jobTotalHours <= 0) continue
+      const hoursInWin = blocks.reduce((sum, b) => sum + hoursInWindow(b, windowStart, windowEnd), 0)
+      fullDollars = getJobProgress(db, job).actualDollars
+      dollars = fullDollars * (hoursInWin / jobTotalHours)
+      counted = blocks.filter((b) => hoursInWindow(b, windowStart, windowEnd) > 0).length
+    } else {
+      for (const block of blocks) {
+        if (block.phaseHours <= 0) continue
+        const h = hoursInWindow(block, windowStart, windowEnd)
+        if (h <= 0) continue
+        const done = blockValue(block, job) * (block.percentComplete / 100)
+        dollars += done * (h / block.phaseHours)
+        fullDollars += done
+        counted += 1
+      }
+    }
+    if (counted === 0) continue
+    jobs.push({
+      jobId: job.id,
+      jobName: jobDisplayName(job),
+      dollars,
+      fullDollars,
+      phases: counted,
+      straddles,
+      method: useOverride ? 'manual' : 'phase-progress',
+    })
+  }
+  jobs.sort((a, b) => b.dollars - a.dollars)
+  return { total: jobs.reduce((s, j) => s + j.dollars, 0), jobs }
+}

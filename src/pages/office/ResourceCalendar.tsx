@@ -47,6 +47,8 @@ import {
   yearStart,
 } from '@/lib/schedule'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { CardInfo, InfoSection } from '@/components/CardInfo'
+import type { WindowJobShare } from '@/lib/dataAccess'
 import {
   CalendarCheck,
   ChevronLeft,
@@ -116,6 +118,38 @@ const PERIOD_PHRASE: Record<ViewMode, string> = {
 /** Every calendar month (as {year, month}) that overlaps [start, end] — Month/3 Months/Quarter/Year
  * windows are always whole-month-aligned, so this gives an exact set of monthly targets to sum
  * rather than needing to prorate by day count. */
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+function JobShareList({ jobs, limit = 8, showShare = true }: { jobs: WindowJobShare[]; limit?: number; showShare?: boolean }) {
+  if (jobs.length === 0) return <p className="text-xs text-muted-foreground">No jobs contribute in this period.</p>
+  const shown = jobs.slice(0, limit)
+  const rest = jobs.slice(limit)
+  return (
+    <div className="divide-y divide-border rounded-md border border-border">
+      {shown.map((j) => (
+        <div key={j.jobId} className="flex items-start justify-between gap-3 px-2.5 py-1.5 text-xs">
+          <div className="min-w-0">
+            <p className="truncate font-medium" title={j.jobName}>{j.jobName}</p>
+            {showShare && j.straddles && j.fullDollars > 0 && (
+              <p className="text-muted-foreground">
+                {Math.round((j.dollars / j.fullDollars) * 100)}% of {formatCurrency(j.fullDollars)} — rest falls outside this period
+              </p>
+            )}
+            {j.method === 'manual' && <p className="text-muted-foreground">Uses the manual Production % set on the job</p>}
+          </div>
+          <span className="shrink-0 font-semibold tabular-nums">{formatCurrency(j.dollars)}</span>
+        </div>
+      ))}
+      {rest.length > 0 && (
+        <div className="flex justify-between px-2.5 py-1.5 text-xs text-muted-foreground">
+          <span>+ {rest.length} more job{rest.length === 1 ? '' : 's'}</span>
+          <span className="tabular-nums">{formatCurrency(rest.reduce((a, j) => a + j.dollars, 0))}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** Plain-English reason for the ⚠ on a phase bar: it ends on a Saturday/Sunday. Hours are only ever
  * spread across Mon–Fri, so a weekend-only phase has no working days and counts for nothing. */
 function weekendWarning(startIso: string, endIso: string, hours: number): string {
@@ -319,6 +353,13 @@ export function ResourceCalendar() {
   // the job's whole cumulative Actual $ to every month any of its blocks touch (see
   // getActualDollarsInWindow for the previous bug this replaced).
   const actualTotal = da.getActualDollarsInWindow(windowStart, windowEnd)
+  // Per-job pieces behind the two totals — only used by the (i) explainers on the cards below.
+  const scheduledBreakdown = da.getScheduledBreakdown(windowStart, windowEnd)
+  const actualBreakdown = da.getActualBreakdown(windowStart, windowEnd)
+  const targetMonthRows = monthsOverlapping(windowStart, windowEnd).map(({ year, month }) => ({
+    label: `${MONTH_NAMES[month - 1]} ${year}`,
+    dollars: monthlyTargets.find((t) => t.year === year && t.month === month)?.targetDollars,
+  }))
 
   const gap = scheduledTotal - targetInfo.total
 
@@ -712,6 +753,37 @@ export function ResourceCalendar() {
             <p className="text-lg leading-tight font-semibold tracking-tight">{formatCurrency(targetInfo.total)}</p>
           </div>
           {targetInfo.missingMonths > 0 && <TriangleAlert className="ml-auto size-3.5 shrink-0 text-warning" />}
+          <CardInfo title={`${PERIOD_ADJECTIVE[viewMode]} target`} className={targetInfo.missingMonths > 0 ? 'ml-0' : undefined}>
+            <InfoSection heading="What it is">
+              <p>The amount of work (in dollars) QPaint is aiming to book for the period you're looking at.</p>
+            </InfoSection>
+            <InfoSection heading="Where it comes from">
+              <p>
+                Each month has a dollar target, set in <strong>Production → Configure targets</strong>. Nothing on this page changes it.
+              </p>
+            </InfoSection>
+            <InfoSection heading="How it's worked out">
+              {viewMode === 'day' && <p>The month's target ÷ 4.33 weeks ÷ 7 days — one day's share of the month containing the date shown.</p>}
+              {viewMode === 'week' && <p>The month's target ÷ 4.33 weeks — one week's share of the month containing the week's start date.</p>}
+              {viewMode !== 'day' && viewMode !== 'week' && <p>The monthly targets of every month in view, added together.</p>}
+            </InfoSection>
+            <InfoSection heading="This period">
+              {targetMonthRows.map((m) => (
+                <p key={m.label} className="flex justify-between gap-3">
+                  <span>{m.label}</span>
+                  <span className={cn('font-semibold tabular-nums', m.dollars == null && 'text-warning')}>
+                    {m.dollars == null ? 'No target set' : formatCurrency(m.dollars)}
+                  </span>
+                </p>
+              ))}
+              {(viewMode === 'day' || viewMode === 'week') && (
+                <p className="text-muted-foreground">
+                  Shown here for {PERIOD_PHRASE[viewMode]}: {formatCurrency(targetInfo.total)}
+                </p>
+              )}
+              {targetInfo.missingMonths > 0 && <p className="text-warning">A month with no target counts as $0, which makes the Gap look better than it is.</p>}
+            </InfoSection>
+          </CardInfo>
         </Card>
         <Card className="flex-row items-center gap-2.5 p-2.5 transition hover:shadow-md">
           <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-info-bg text-info">
@@ -721,6 +793,52 @@ export function ResourceCalendar() {
             <p className="truncate text-[11px] text-muted-foreground">Scheduled {PERIOD_PHRASE[viewMode]}</p>
             <p className="text-lg leading-tight font-semibold tracking-tight">{formatCurrency(scheduledTotal)}</p>
           </div>
+          <CardInfo title={`Scheduled ${PERIOD_PHRASE[viewMode]}`}>
+            <InfoSection heading="What it is">
+              <p>The dollar value of all the work booked onto the calendar for the period you're viewing.</p>
+            </InfoSection>
+            <InfoSection heading="How it's worked out">
+              <ol className="list-decimal space-y-1 pl-4">
+                <li>Every phase (bar) is worth its job's deal value × (the phase's hours ÷ the job's target hours).</li>
+                <li>A phase's value is spread evenly over its <strong>working days (Mon–Fri)</strong>. Weekends carry none.</li>
+                <li>Scheduled adds up, for every phase, the value of the working days that fall <strong>inside the period you're viewing</strong>.</li>
+              </ol>
+              <p>
+                So a phase that runs across two months is <strong>shared between them</strong> by working days — e.g. a phase with 3 working days in
+                this month and 7 in the next adds 30% of its value here and 70% there. Nothing is counted twice.
+              </p>
+            </InfoSection>
+            <InfoSection heading="Good to know">
+              <ul className="list-disc space-y-1 pl-4">
+                <li>It always includes <strong>every crew and contractor</strong> — the Crews filter above only changes which rows you see, not this number.</li>
+                <li>A phase that sits only on a weekend has no working days, so it counts for nothing (marked with ⚠ on its bar).</li>
+                <li>A job with no target hours set in Pipedrive has no value per hour, so its phases add $0.</li>
+              </ul>
+            </InfoSection>
+            <InfoSection heading="This period">
+              <p className="flex justify-between gap-3">
+                <span>QPaint crews</span>
+                <span className="font-semibold tabular-nums">{formatCurrency(scheduledBreakdown.qpaintTotal)}</span>
+              </p>
+              <p className="flex justify-between gap-3">
+                <span>Contractors</span>
+                <span className="font-semibold tabular-nums">{formatCurrency(scheduledBreakdown.contractorTotal)}</span>
+              </p>
+              <p className="flex justify-between gap-3 border-t border-border pt-1.5">
+                <span className="font-medium">Total ({scheduledBreakdown.jobs.length} job{scheduledBreakdown.jobs.length === 1 ? '' : 's'})</span>
+                <span className="font-semibold tabular-nums">{formatCurrency(scheduledBreakdown.total)}</span>
+              </p>
+              {scheduledBreakdown.weekendOnly.phases > 0 && (
+                <p className="text-warning">
+                  {scheduledBreakdown.weekendOnly.phases} weekend-only phase{scheduledBreakdown.weekendOnly.phases === 1 ? '' : 's'} (
+                  {formatCurrency(scheduledBreakdown.weekendOnly.dollars)}) {scheduledBreakdown.weekendOnly.phases === 1 ? 'is' : 'are'} not counted.
+                </p>
+              )}
+            </InfoSection>
+            <InfoSection heading="Job by job">
+              <JobShareList jobs={scheduledBreakdown.jobs} />
+            </InfoSection>
+          </CardInfo>
         </Card>
         <Card
           className="flex-row items-center gap-2.5 p-2.5 transition hover:shadow-md"
@@ -733,6 +851,37 @@ export function ResourceCalendar() {
             <p className="truncate text-[11px] text-muted-foreground">Actual</p>
             <p className="text-lg leading-tight font-semibold tracking-tight">{formatCurrency(actualTotal)}</p>
           </div>
+          <CardInfo title="Actual">
+            <InfoSection heading="What it is">
+              <p>The dollar value of the work that has actually been <strong>done</strong> in the period, based on progress — not on what was booked.</p>
+            </InfoSection>
+            <InfoSection heading="How it's worked out">
+              <ol className="list-decimal space-y-1 pl-4">
+                <li>
+                  For each phase: its value × its <strong>% complete</strong> (the Progress % entered on the phase), then the share of that falling on
+                  working days inside the period.
+                </li>
+                <li>
+                  If someone has set a <strong>manual Production %</strong> on a job, that single % × the job's deal value is used instead, split across
+                  periods by each phase's share of the job's hours.
+                </li>
+              </ol>
+              <p>Like Scheduled, a phase crossing two periods is shared by working days, so work is never counted in two months.</p>
+            </InfoSection>
+            <InfoSection heading="Good to know">
+              <ul className="list-disc space-y-1 pl-4">
+                <li>Actual only moves when progress is updated — a phase booked but not yet marked as progressing adds $0 here while still counting in Scheduled.</li>
+                <li>Hours used (from Pipedrive) are not part of this number.</li>
+              </ul>
+            </InfoSection>
+            <InfoSection heading="This period">
+              <p className="flex justify-between gap-3 border-b border-border pb-1.5">
+                <span className="font-medium">Total ({actualBreakdown.jobs.length} job{actualBreakdown.jobs.length === 1 ? '' : 's'})</span>
+                <span className="font-semibold tabular-nums">{formatCurrency(actualBreakdown.total)}</span>
+              </p>
+              <JobShareList jobs={actualBreakdown.jobs} showShare={false} />
+            </InfoSection>
+          </CardInfo>
         </Card>
         <Card className={cn('flex-row items-center gap-2.5 p-2.5 transition hover:shadow-md', gap < 0 ? 'bg-warning-bg' : 'bg-success-bg')}>
           <span
@@ -749,6 +898,26 @@ export function ResourceCalendar() {
               {formatCurrency(gap)}
             </p>
           </div>
+          <CardInfo title="Gap to target">
+            <InfoSection heading="What it is">
+              <p>How far the booked work is from the target for this period.</p>
+            </InfoSection>
+            <InfoSection heading="How it's worked out">
+              <p>
+                <strong>Scheduled − Target</strong>
+              </p>
+              <p className="rounded-md bg-muted px-2.5 py-1.5 text-xs tabular-nums">
+                {formatCurrency(scheduledTotal)} − {formatCurrency(targetInfo.total)} = {formatCurrency(gap)}
+              </p>
+            </InfoSection>
+            <InfoSection heading="How to read it">
+              <ul className="list-disc space-y-1 pl-4">
+                <li><strong>Negative (amber):</strong> that much more work still needs booking to reach the target.</li>
+                <li><strong>Positive (green):</strong> the period is booked beyond the target.</li>
+              </ul>
+              <p>It compares <em>booked</em> work to the target. It isn't about work completed — that's the Actual card.</p>
+            </InfoSection>
+          </CardInfo>
         </Card>
       </div>
 
