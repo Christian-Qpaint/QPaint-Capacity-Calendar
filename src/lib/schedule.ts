@@ -1,6 +1,8 @@
 // Date-window helpers for the Capacity Board. A Schedule Block's phase_hours is spread evenly
 // across its weekdays (Mon-Fri) — crews aren't modeled as working weekends — then apportioned into
-// whatever week/month window is being viewed. This is a modeling choice not spelled out in the
+// whatever week/month window is being viewed. The one exception: a phase that sits ONLY on a
+// weekend (no Mon-Fri day at all) has nothing to spread across, so its hours are spread over the
+// days it actually covers instead of silently counting for nothing. This is a modeling choice not spelled out in the
 // locked spec (which only fixes the phase_hours/phase_value totals, not their day-by-day shape),
 // kept simple and documented here rather than left implicit.
 
@@ -52,15 +54,17 @@ export function hoursInWindow(
 ): number {
   const blockStart = toDate(block.startDate)
   const blockEnd = toDate(block.endDate)
-  const totalWeekdays = eachDay(blockStart, blockEnd).filter(isWeekday).length
-  if (totalWeekdays === 0) return 0
+  const weekdayCount = eachDay(blockStart, blockEnd).filter(isWeekday).length
+  const weekendOnly = weekdayCount === 0
+  const counts = weekendOnly ? () => true : isWeekday
+  const totalWeekdays = weekendOnly ? eachDay(blockStart, blockEnd).length : weekdayCount
   const hoursPerDay = block.phaseHours / totalWeekdays
 
   const overlapStart = blockStart > windowStart ? blockStart : windowStart
   const overlapEnd = blockEnd < windowEnd ? blockEnd : windowEnd
   if (overlapStart > overlapEnd) return 0
 
-  const overlapWeekdays = eachDay(overlapStart, overlapEnd).filter(isWeekday).length
+  const overlapWeekdays = eachDay(overlapStart, overlapEnd).filter(counts).length
   return hoursPerDay * overlapWeekdays
 }
 

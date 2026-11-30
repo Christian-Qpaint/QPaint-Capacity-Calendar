@@ -39,6 +39,7 @@ import {
   quarterEnd,
   quarterStart,
   countWeekdaysBetween,
+  hoursInWindow,
   runsIntoWeekend,
   toDate,
   weekEnd,
@@ -150,12 +151,12 @@ function JobShareList({ jobs, limit = 8, showShare = true }: { jobs: WindowJobSh
   )
 }
 
-/** Plain-English reason for the ⚠ on a phase bar: it ends on a Saturday/Sunday. Hours are only ever
- * spread across Mon–Fri, so a weekend-only phase has no working days and counts for nothing. */
+/** Plain-English reason for the ⚠ on a phase bar: it ends on a Saturday/Sunday. Hours are normally
+ * spread across Mon–Fri only; a phase that is only on a weekend is counted on the day(s) it covers. */
 function weekendWarning(startIso: string, endIso: string, hours: number): string {
   const day = toDate(endIso).toLocaleDateString('en-AU', { weekday: 'long' })
   if (countWeekdaysBetween(startIso, endIso) === 0) {
-    return `This phase is only on a ${day} — no working days — so its ${hours} hrs and value are NOT counted in the Scheduled totals. Move it onto a weekday.`
+    return `This phase is only on a ${day}, which isn't a normal working day. Its ${hours} hrs are still counted — on that day — in the totals. Move it to a weekday if that wasn't intended.`
   }
   return `This phase ends on a ${day}. Hours are spread over Mon–Fri only, so the weekend adds none. End it on the Friday to tidy it up.`
 }
@@ -356,6 +357,9 @@ export function ResourceCalendar() {
   // Per-job pieces behind the two totals — only used by the (i) explainers on the cards below.
   const scheduledBreakdown = da.getScheduledBreakdown(windowStart, windowEnd)
   const actualBreakdown = da.getActualBreakdown(windowStart, windowEnd)
+  const shownTeamIds = new Set(effectiveSelected)
+  const scheduledOnScreen = Object.entries(scheduledBreakdown.byTeam).reduce((sum, [id, v]) => sum + (shownTeamIds.has(id) ? v : 0), 0)
+  const crewsFiltered = Math.abs(scheduledOnScreen - scheduledBreakdown.total) > 0.5
   const targetMonthRows = monthsOverlapping(windowStart, windowEnd).map(({ year, month }) => ({
     label: `${MONTH_NAMES[month - 1]} ${year}`,
     dollars: monthlyTargets.find((t) => t.year === year && t.month === month)?.targetDollars,
@@ -792,6 +796,11 @@ export function ResourceCalendar() {
           <div className="min-w-0">
             <p className="truncate text-[11px] text-muted-foreground">Scheduled {PERIOD_PHRASE[viewMode]}</p>
             <p className="text-lg leading-tight font-semibold tracking-tight">{formatCurrency(scheduledTotal)}</p>
+            {crewsFiltered && (
+              <p className="truncate text-[10px] text-muted-foreground" title="Scheduled value of only the crews currently shown. The big figure always counts every crew.">
+                {formatCurrency(scheduledOnScreen)} for crews shown
+              </p>
+            )}
           </div>
           <CardInfo title={`Scheduled ${PERIOD_PHRASE[viewMode]}`}>
             <InfoSection heading="What it is">
@@ -810,8 +819,11 @@ export function ResourceCalendar() {
             </InfoSection>
             <InfoSection heading="Good to know">
               <ul className="list-disc space-y-1 pl-4">
-                <li>It always includes <strong>every crew and contractor</strong> — the Crews filter above only changes which rows you see, not this number.</li>
-                <li>A phase that sits only on a weekend has no working days, so it counts for nothing (marked with ⚠ on its bar).</li>
+                <li>
+                  The big figure always includes <strong>every crew and contractor</strong> — the Crews filter only changes which rows you see. When
+                  you've filtered, the figure for just the crews on screen is shown under it.
+                </li>
+                <li>A phase that sits only on a weekend (marked ⚠ on its bar) is counted on the day it's booked, since it has no weekdays to spread over.</li>
                 <li>A job with no target hours set in Pipedrive has no value per hour, so its phases add $0.</li>
               </ul>
             </InfoSection>
@@ -824,14 +836,20 @@ export function ResourceCalendar() {
                 <span>Contractors</span>
                 <span className="font-semibold tabular-nums">{formatCurrency(scheduledBreakdown.contractorTotal)}</span>
               </p>
+              {crewsFiltered && (
+                <p className="flex justify-between gap-3">
+                  <span>Crews currently shown</span>
+                  <span className="font-semibold tabular-nums">{formatCurrency(scheduledOnScreen)}</span>
+                </p>
+              )}
               <p className="flex justify-between gap-3 border-t border-border pt-1.5">
-                <span className="font-medium">Total ({scheduledBreakdown.jobs.length} job{scheduledBreakdown.jobs.length === 1 ? '' : 's'})</span>
+                <span className="font-medium">Total, all crews ({scheduledBreakdown.jobs.length} job{scheduledBreakdown.jobs.length === 1 ? '' : 's'})</span>
                 <span className="font-semibold tabular-nums">{formatCurrency(scheduledBreakdown.total)}</span>
               </p>
               {scheduledBreakdown.weekendOnly.phases > 0 && (
-                <p className="text-warning">
-                  {scheduledBreakdown.weekendOnly.phases} weekend-only phase{scheduledBreakdown.weekendOnly.phases === 1 ? '' : 's'} (
-                  {formatCurrency(scheduledBreakdown.weekendOnly.dollars)}) {scheduledBreakdown.weekendOnly.phases === 1 ? 'is' : 'are'} not counted.
+                <p className="text-muted-foreground">
+                  Includes {scheduledBreakdown.weekendOnly.phases} weekend-only phase{scheduledBreakdown.weekendOnly.phases === 1 ? '' : 's'} (
+                  {formatCurrency(scheduledBreakdown.weekendOnly.dollars)}), counted on the weekend day{scheduledBreakdown.weekendOnly.phases === 1 ? ' it is' : 's they are'} booked.
                 </p>
               )}
             </InfoSection>
@@ -1133,6 +1151,11 @@ export function ResourceCalendar() {
                 const clippedEnd = effEnd > windowEnd ? windowEnd : effEnd
                 const warn = runsIntoWeekend(toIso(effEnd))
                 const warnText = warn ? weekendWarning(toIso(effStart), toIso(effEnd), block.phaseHours) : ''
+                // How much of this phase's value falls inside the period on screen (it's shared by working
+                // days when a phase runs past the edge of the period).
+                const inViewPct = block.phaseHours > 0 ? Math.round((hoursInWindow(block, windowStart, windowEnd) / block.phaseHours) * 100) : 100
+                const sharedAcrossPeriods = !isDragging && inViewPct > 0 && inViewPct < 100 && (toDate(block.startDate) < windowStart || toDate(block.endDate) > windowEnd)
+                const inViewWord = viewMode === 'day' ? 'today' : viewMode === 'week' ? 'this week' : viewMode === 'month' ? 'this month' : 'in view'
                 const label = `${block.workArea} · ${job ? jobDisplayName(job) : ''}`
                 return (
                   <button
@@ -1150,7 +1173,7 @@ export function ResourceCalendar() {
                       isDragging && 'z-10 cursor-grabbing shadow-lg ring-2 ring-foreground/50 transition-none',
                     )}
                     onPointerDown={(e) => startDrag(e, block, 'move', rowIdx)}
-                    title={`${job?.address} — ${block.workArea}${warn ? ` — ⚠ ${warnText}` : ''} — drag to move, drag the edges to resize`}
+                    title={`${job?.address} — ${block.workArea}${sharedAcrossPeriods ? ` — ${inViewPct}% of this phase falls ${inViewWord}` : ''}${warn ? ` — ⚠ ${warnText}` : ''} — drag to move, drag the edges to resize`}
                   >
                     <span
                       className="absolute inset-y-0 left-0 w-2 cursor-ew-resize rounded-l-md hover:bg-black/10"
@@ -1160,6 +1183,9 @@ export function ResourceCalendar() {
                       }}
                     />
                     <span className="min-w-0 truncate">{label}</span>
+                    {sharedAcrossPeriods && (viewMode === 'day' || viewMode === 'week' || viewMode === 'month') && (
+                      <span className="shrink-0 rounded bg-black/15 px-1 text-[10px] leading-4 font-semibold">{inViewPct}% {inViewWord}</span>
+                    )}
                     {warn && (
                       <Tooltip>
                         <TooltipTrigger render={<span className="shrink-0" aria-label={warnText} />}>

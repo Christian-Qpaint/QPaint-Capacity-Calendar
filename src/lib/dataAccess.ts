@@ -308,7 +308,9 @@ export interface ScheduledBreakdown {
   qpaintTotal: number
   contractorTotal: number
   jobs: WindowJobShare[]
-  /** Phases overlapping the window that have no Mon–Fri day at all, so they count for nothing. */
+  /** Dollars per team id — lets the screen show the figure for just the crews currently on view. */
+  byTeam: Record<string, number>
+  /** Phases in the window that sit only on a weekend; they're counted on the weekend day(s) booked. */
   weekendOnly: { phases: number; hours: number; dollars: number }
 }
 
@@ -318,6 +320,7 @@ export function getScheduledBreakdown(db: DB, windowStart: Date, windowEnd: Date
   let qpaintTotal = 0
   let contractorTotal = 0
   const weekendOnly = { phases: 0, hours: 0, dollars: 0 }
+  const byTeam: Record<string, number> = {}
 
   for (const block of db.scheduleBlocks) {
     const job = db.jobs.find((j) => j.id === block.jobId)
@@ -326,15 +329,14 @@ export function getScheduledBreakdown(db: DB, windowStart: Date, windowEnd: Date
     if (!overlaps) continue
     const value = blockValue(block, job)
     const h = hoursInWindow(block, windowStart, windowEnd)
-    if (h <= 0) {
-      if (countWeekdaysBetween(block.startDate, block.endDate) === 0) {
-        weekendOnly.phases += 1
-        weekendOnly.hours += block.phaseHours
-        weekendOnly.dollars += value
-      }
-      continue
-    }
+    if (h <= 0) continue
     const dollars = block.phaseHours > 0 ? h * (value / block.phaseHours) : 0
+    byTeam[block.teamId] = (byTeam[block.teamId] ?? 0) + dollars
+    if (countWeekdaysBetween(block.startDate, block.endDate) === 0) {
+      weekendOnly.phases += 1
+      weekendOnly.hours += block.phaseHours
+      weekendOnly.dollars += dollars
+    }
     if (teamType.get(block.teamId) === 'QPaint') qpaintTotal += dollars
     else contractorTotal += dollars
     const share = byJob.get(job.id) ?? { jobId: job.id, jobName: jobDisplayName(job), dollars: 0, fullDollars: 0, phases: 0, straddles: false }
@@ -350,6 +352,7 @@ export function getScheduledBreakdown(db: DB, windowStart: Date, windowEnd: Date
     qpaintTotal,
     contractorTotal,
     jobs: [...byJob.values()].sort((a, b) => b.dollars - a.dollars),
+    byTeam,
     weekendOnly,
   }
 }
