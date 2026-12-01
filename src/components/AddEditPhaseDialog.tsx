@@ -199,7 +199,10 @@ export function AddEditPhaseDialog({
 
   const job = jobs.find((j) => j.id === jobId)
   const previewValue = job ? phaseValue(job.totalValue, Number(phaseHours) || 0, job.targetHours) : 0
-  const canSave = jobId && teamId && startDate && endDate && phaseHours
+  // 0 hours is rejected: a phase's dollar value is deal value × phase hours ÷ job hours, so a 0-hour
+  // phase silently counts $0 on the Scheduler even though the deal itself has a value.
+  const hasHours = Number(phaseHours) > 0
+  const canSave = jobId && teamId && startDate && endDate && hasHours
 
   // Share of the whole job this phase covers: its hours ÷ the job's target hours.
   const jobTargetHours = job?.targetHours ?? 0
@@ -373,6 +376,9 @@ export function AddEditPhaseDialog({
               )}
             </div>
           </div>
+          {job && !hasHours && (
+            <p className="text-xs text-warning">Enter the phase hours (or tick “whole job”) — a phase with 0 hours counts as $0 on the Scheduler.</p>
+          )}
           <p className="text-sm text-muted-foreground">
             Calculated phase value: <span className="font-medium text-foreground">{formatCurrency(previewValue)}</span>
           </p>
