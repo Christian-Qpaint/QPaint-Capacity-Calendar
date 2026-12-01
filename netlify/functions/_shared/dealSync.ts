@@ -6,7 +6,7 @@
 import { eq, inArray } from 'drizzle-orm'
 import { getDb } from './db.js'
 import { extractFieldsFromV1Deal, extractPrimaryContact, type PipedriveDealPayload } from './pipedriveApi.js'
-import { attemptPromotion, createOrAdoptJobFromDeal, CATEGORY_OPTION_MAP, FIELD_TARGET_HOURS, FIELD_ACTUAL_HOURS, FIELD_CATEGORY, FIELD_ADDRESS } from './dealToJob.js'
+import { attemptPromotion, createOrAdoptJobFromDeal, followWholeJobPhase, CATEGORY_OPTION_MAP, FIELD_TARGET_HOURS, FIELD_ACTUAL_HOURS, FIELD_CATEGORY, FIELD_ADDRESS } from './dealToJob.js'
 import { recordStageEntry } from './stageHistory.js'
 import { crmStages, crmFieldDefinitions, crmDeals, jobs, clients, type crmPipelines } from '../../../db/schema.js'
 
@@ -194,6 +194,7 @@ export async function upsertJobsPipelineDeals(db: Db, pipeline: CrmPipelineRow, 
       if (address) patch.address = address
 
       await db.update(jobs).set(patch).where(eq(jobs.id, existingJob.id))
+      if (typeof patch.targetHours === 'number') await followWholeJobPhase(db, existingJob.id, existingJob.targetHours, patch.targetHours)
       if (stageChanged) await recordStageEntry(db, { jobId: existingJob.id }, stage.id, stageEnteredAtValue)
 
       const clientName = deal.org_name || deal.person_name

@@ -21,6 +21,15 @@ function toValues(body: Record<string, unknown>) {
   }
 }
 
+/** A phase's value is deal value × phase hours ÷ job hours, so 0 (or negative / non-numeric) hours
+ * would silently count as $0 on the Scheduler. Rejected here so no client can save one. */
+function requirePositiveHours(body: Record<string, unknown>) {
+  const hours = body.phaseHours
+  if (typeof hours !== 'number' || !Number.isFinite(hours) || hours <= 0) {
+    throw new HttpError(400, 'phaseHours must be greater than 0')
+  }
+}
+
 export default withErrorHandling(async (req: Request) => {
   const db = getDb()
   const id = new URL(req.url).searchParams.get('id')
@@ -28,6 +37,7 @@ export default withErrorHandling(async (req: Request) => {
   if (req.method === 'POST') {
     await requireOfficeRole(req)
     const body = await parseJsonBody(req)
+    requirePositiveHours(body)
     const [created] = await db.insert(scheduleBlocks).values(toValues(body)).returning()
     return Response.json(stripNulls(created))
   }
@@ -39,6 +49,11 @@ export default withErrorHandling(async (req: Request) => {
     const body = await parseJsonBody(req)
 
     if (isOfficeRole(user)) {
+      // Legacy 0-hour phases can still be dragged/progress-updated unchanged; only block SAVING a
+      // non-positive value over a positive one.
+      const [current] = await db.select({ phaseHours: scheduleBlocks.phaseHours }).from(scheduleBlocks).where(eq(scheduleBlocks.id, id)).limit(1)
+      if (current && current.phaseHours > 0) requirePositiveHours(body)
+      else if (current && body.phaseHours !== current.phaseHours) requirePositiveHours(body)
       const [updated] = await db.update(scheduleBlocks).set(toValues(body)).where(eq(scheduleBlocks.id, id)).returning()
       if (!updated) throw new HttpError(404, 'Schedule block not found')
       return Response.json(stripNulls(updated))

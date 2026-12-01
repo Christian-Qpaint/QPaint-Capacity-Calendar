@@ -5,7 +5,7 @@
 // jobs.pipedriveDealId before inserting and adopts (links, doesn't duplicate) if one exists.
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { getDb } from './db.js'
-import { clients, jobs, crmPipelines, crmStages } from '../../../db/schema.js'
+import { clients, jobs, crmPipelines, crmStages, scheduleBlocks } from '../../../db/schema.js'
 import { recordStageEntry } from './stageHistory.js'
 
 // Pipedrive's real pipeline id for the Jobs Pipeline — every newly-created Job is placed directly
@@ -206,6 +206,29 @@ export async function syncJobStageDisplay(db: ReturnType<typeof getDb>, jobId: s
   await db.update(jobs).set({ stageId }).where(eq(jobs.id, jobId))
 }
 
+/** Keeps a "whole job" phase in step when Pipedrive changes the job's Target Hours.
+ *
+ * A phase's dollar value is deal value × phase hours ÷ job target hours, so if the target hours are
+ * set or changed AFTER the phase was scheduled (a common order: schedule first, hours confirmed
+ * later) a single phase that covered the whole job silently stops matching the deal — it can even
+ * sit at 0 hours and show $0. This follows the target for exactly that case: the job has ONE phase
+ * and it was either empty (0 hours) or equal to the old target. Jobs with several phases are left
+ * alone (the split is a human decision), as is a single phase someone deliberately sized smaller. */
+export async function followWholeJobPhase(
+  db: ReturnType<typeof getDb>,
+  jobId: string,
+  oldTargetHours: number,
+  newTargetHours: number,
+): Promise<void> {
+  if (!(newTargetHours > 0) || newTargetHours === oldTargetHours) return
+  const blocks = await db.select({ id: scheduleBlocks.id, phaseHours: scheduleBlocks.phaseHours }).from(scheduleBlocks).where(eq(scheduleBlocks.jobId, jobId))
+  if (blocks.length !== 1) return
+  const only = blocks[0]
+  if (only.phaseHours === 0 || only.phaseHours === oldTargetHours) {
+    await db.update(scheduleBlocks).set({ phaseHours: newTargetHours }).where(eq(scheduleBlocks.id, only.id))
+  }
+}
+
 /** Keeps a Job's title/value/category/address/targetHours/actualHours in step with its linked CRM
  * deal after promotion — same idea as syncJobStageDisplay, extended to every field a Job inherits
  * from its deal at creation time. Safe for the same reason: none of these fields have an edit UI
@@ -237,7 +260,9 @@ export async function syncJobFieldsFromDeal(
   const address = (fields[FIELD_ADDRESS] as string | undefined) || undefined
   if (address) patch.address = address
 
+  const [before] = await db.select({ targetHours: jobs.targetHours }).from(jobs).where(eq(jobs.id, jobId)).limit(1)
   const [updatedJob] = await db.update(jobs).set(patch).where(eq(jobs.id, jobId)).returning({ clientId: jobs.clientId })
+  if (before && typeof patch.targetHours === 'number') await followWholeJobPhase(db, jobId, before.targetHours, patch.targetHours)
 
   if (updatedJob && (deal.personPhone || deal.personEmail)) {
     await db.update(clients).set({ phone: deal.personPhone, email: deal.personEmail }).where(eq(clients.id, updatedJob.clientId))

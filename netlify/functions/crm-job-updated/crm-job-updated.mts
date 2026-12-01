@@ -27,7 +27,7 @@ import { eq } from 'drizzle-orm'
 import { getDb } from '../_shared/db.js'
 import { isPipedriveWebhookAuthorized } from '../_shared/pipedriveAuth.js'
 import { fetchFullDeal, extractFieldsFromV1Deal, extractPrimaryContact, type PipedriveDealPayload } from '../_shared/pipedriveApi.js'
-import { createOrAdoptJobFromDeal, CATEGORY_OPTION_MAP, FIELD_TARGET_HOURS, FIELD_ACTUAL_HOURS, FIELD_CATEGORY, FIELD_ADDRESS } from '../_shared/dealToJob.js'
+import { createOrAdoptJobFromDeal, followWholeJobPhase, CATEGORY_OPTION_MAP, FIELD_TARGET_HOURS, FIELD_ACTUAL_HOURS, FIELD_CATEGORY, FIELD_ADDRESS } from '../_shared/dealToJob.js'
 import { recordStageEntry } from '../_shared/stageHistory.js'
 import { crmStages, crmFieldDefinitions, crmDeals, crmDealStageHistory, jobs, clients } from '../../../db/schema.js'
 
@@ -133,6 +133,7 @@ export default async (req: Request): Promise<Response> => {
       if (address) patch.address = address
 
       await db.update(jobs).set(patch).where(eq(jobs.id, existingJob.id))
+      if (typeof patch.targetHours === 'number') await followWholeJobPhase(db, existingJob.id, existingJob.targetHours, patch.targetHours)
       if (stageChanged) await recordStageEntry(db, { jobId: existingJob.id }, stage.id, stageEnteredAtValue)
 
       // Client name kept current too, not just phone/email.
