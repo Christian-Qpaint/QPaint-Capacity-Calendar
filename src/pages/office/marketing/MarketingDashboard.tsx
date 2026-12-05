@@ -9,6 +9,7 @@ import {
   LineChart as LineChartIcon,
   Percent,
   Printer,
+  RefreshCw,
   Target,
   TrendingUp,
   Users,
@@ -51,6 +52,7 @@ import { colorForReferralSource, gradientId, KPI_COLORS } from '@/lib/marketingC
 import { formatCurrency, formatPercent } from '@/lib/formulas'
 import { cn } from '@/lib/utils'
 import { AdSpendDialog } from './AdSpendDialog'
+import { SyncFromPipedriveButton } from './SyncFromPipedriveButton'
 import { MultiSelectFilter } from '@/components/MultiSelectFilter'
 import { PeriodComparisonCard } from './PeriodComparisonCard'
 
@@ -371,6 +373,9 @@ export function MarketingDashboard() {
           <p className="text-sm text-muted-foreground">Lead-to-job performance and ad spend efficiency by referral source.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <GatedButton permissionKey="crm.manage" label="Sync from Pipedrive" icon={RefreshCw}>
+            {() => <SyncFromPipedriveButton />}
+          </GatedButton>
           <GatedButton permissionKey="marketing.export" label="Print / Export" icon={Printer}>
             {() => (
               <Button variant="outline" onClick={() => window.print()}>
