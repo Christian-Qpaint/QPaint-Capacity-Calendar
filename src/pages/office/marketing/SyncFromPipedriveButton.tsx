@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { useCrmData } from '@/context/CrmDataContext'
 import { useImportProgress } from '@/context/ImportProgressContext'
-import { chunkedSyncJobsFromPipedrive, chunkedSyncPipelineDeals, fetchPipelineDealsFromPipedrive } from '@/lib/crmSyncRunner'
+import { chunkedSyncJobsFromPipedrive, chunkedSyncPipelineDeals, fetchPipelineDealsFromPipedrive, syncFieldOptionsFromPipedrive } from '@/lib/crmSyncRunner'
 import { cn } from '@/lib/utils'
 
 // The two Pipedrive pipelines the Marketing report is built from (see marketing-data.mts).
@@ -24,7 +24,7 @@ const SYNC_LABEL = 'Sync Marketing from Pipedrive'
  * that's gone from Pipedrive" step, because deleting jobs (and their schedule + logged hours) is a
  * decision for the Deals page, not a side effect of refreshing a report. */
 export function SyncFromPipedriveButton() {
-  const { pipelines } = useCrmData()
+  const { pipelines, refetch: refetchCrm } = useCrmData()
   const { job, runImport } = useImportProgress()
   const [fetching, setFetching] = useState(false)
 
@@ -40,6 +40,14 @@ export function SyncFromPipedriveButton() {
     }
     setFetching(true)
     try {
+      // Phase 0 — bring over any Referral Source (and other dropdown) options that were added in
+      // Pipedrive, so the deals below get a real label instead of "Other".
+      const opts = await syncFieldOptionsFromPipedrive()
+      if (opts.added.length > 0 || opts.renamed > 0) {
+        toast.success(`New Pipedrive options added: ${opts.added.map((a) => a.label).join(', ') || `${opts.renamed} renamed`}`)
+        void refetchCrm()
+      }
+
       // Phase 1 — page every deal down from Pipedrive (500 per request) so the progress bar has a
       // real total before any writing starts.
       const fetched = await Promise.all(targets.map(async (p) => ({ pipeline: p, ...(await fetchPipelineDealsFromPipedrive(p.id)) })))

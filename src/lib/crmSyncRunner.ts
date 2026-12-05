@@ -47,6 +47,12 @@ export async function fetchPipelineDealsFromPipedrive(pipelineId: string): Promi
   return { deals, total: deals.length }
 }
 
+/** Pulls any new/renamed dropdown options (Referral Source etc.) from Pipedrive into our field
+ * definitions, so deals using them are labelled rather than counted as "Other". Run before a sync. */
+export async function syncFieldOptionsFromPipedrive(): Promise<{ added: { field: string; label: string }[]; renamed: number }> {
+  return api.post('/api/crm-sync-deals', { action: 'sync-field-options' })
+}
+
 /** Phase 3 — run once after the fetch+upsert pass above completes, using the exact set of deal ids
  * just fetched from Pipedrive. Deletes any local deal in this pipeline whose id isn't in that set,
  * so a sync mirrors Pipedrive in both directions (add/update AND remove) — the GET fetch above only

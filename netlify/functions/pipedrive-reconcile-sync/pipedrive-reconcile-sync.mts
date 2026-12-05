@@ -13,6 +13,7 @@ import { getDb } from '../_shared/db.js'
 import { notifyOwners } from '../_shared/notifyOwners.js'
 import { upsertSalesDeals, upsertJobsPipelineDeals } from '../_shared/dealSync.js'
 import { archiveJobsForArchivedDeals } from '../_shared/dealToJob.js'
+import { syncFieldOptionsFromPipedrive } from '../_shared/fieldOptionSync.js'
 import { fetchArchivedDealIds, type PipedriveDealPayload } from '../_shared/pipedriveApi.js'
 import { crmPipelines } from '../../../db/schema.js'
 
@@ -77,6 +78,15 @@ export default async (): Promise<Response> => {
   }
 
   try {
+    // Hourly: pick up new Referral Source (and other dropdown) options added in Pipedrive. Never
+    // allowed to break the deal reconcile below.
+    try {
+      const opts = await syncFieldOptionsFromPipedrive(db, token)
+      if (opts.added.length > 0) console.log(`pipedrive-reconcile-sync: added field options ${JSON.stringify(opts.added)}`)
+    } catch (e) {
+      console.error('pipedrive-reconcile-sync: field option sync failed', e)
+    }
+
     const cutoff = cutoffTimestamp()
     const [recentDeals, reportedPipelines] = await Promise.all([
       fetchRecentlyModifiedDeals(token, cutoff),

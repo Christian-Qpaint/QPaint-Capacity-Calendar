@@ -34,6 +34,7 @@
 //     crm_deals rows left post-merge — see crm-job-updated.mts instead).
 import { eq, and, isNotNull, notInArray } from 'drizzle-orm'
 import { getDb } from '../_shared/db.js'
+import { syncFieldOptionsFromPipedrive } from '../_shared/fieldOptionSync.js'
 import { requireCrmAccess, withErrorHandling, HttpError } from '../_shared/authz.js'
 import { parseJsonBody } from '../_shared/http.js'
 import { type PipedriveDealPayload } from '../_shared/pipedriveApi.js'
@@ -106,6 +107,15 @@ export default withErrorHandling(async (req: Request) => {
 
   if (req.method === 'POST') {
     const body = await parseJsonBody(req)
+
+    // Pull any new/renamed dropdown options (Referral Source etc.) from Pipedrive so deals that use
+    // them get a proper label instead of falling into "Other". Not tied to one pipeline.
+    if (body.action === 'sync-field-options') {
+      const token = process.env.PIPEDRIVE_API_TOKEN
+      if (!token) throw new HttpError(500, 'PIPEDRIVE_API_TOKEN is not set on this Function')
+      return Response.json(await syncFieldOptionsFromPipedrive(db, token))
+    }
+
     const pipelineId = body.pipelineId as string
     if (!pipelineId) throw new HttpError(400, 'Missing pipelineId')
 
