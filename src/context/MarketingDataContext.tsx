@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '@/lib/apiClient'
+import { useLazyFirstFetch } from '@/hooks/useLazyFirstFetch'
 import { useImportProgress } from './ImportProgressContext'
 import type { AdSpendEntry, MarketingDeal } from '@/types'
 
@@ -44,9 +45,9 @@ export function MarketingDataProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  useEffect(() => {
-    refetch()
-  }, [refetch])
+  // Not on sign-in: only when the Marketing page opens, or warmed in the background a few seconds
+  // after load — see useLazyFirstFetch.
+  useLazyFirstFetch(refetch, ['/marketing'])
 
   // Background refresh only — navigating to /marketing no longer triggers its own fetch now that
   // this is mounted once per session instead of per-visit; this is what keeps that long-lived

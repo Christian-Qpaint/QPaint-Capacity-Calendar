@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { api } from '@/lib/apiClient'
+import { useLazyFirstFetch } from '@/hooks/useLazyFirstFetch'
 import type { FilterCondition, MatchMode } from '@/lib/crmDealFilters'
 import type { CrmPipeline, CrmStage, CrmFieldDefinition, CrmDeal, CrmSavedFilter } from '@/types'
 
@@ -127,9 +128,9 @@ export function CrmDataProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  useEffect(() => {
-    refetch()
-  }, [refetch])
+  // Not on sign-in: only when a page that needs it opens (Deals, Marketing's sync button), or warmed
+  // in the background a few seconds after load — see useLazyFirstFetch.
+  useLazyFirstFetch(refetch, ['/deals', '/marketing'])
 
   // Mounted once per authenticated session now (see RouteGuards.tsx's RequireAuth), not remounted
   // per navigation to /deals — this background refresh is what keeps that long-lived cache from
